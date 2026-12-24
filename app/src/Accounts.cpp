@@ -71,15 +71,19 @@ Accounts::Accounts(QObject *parent)
     log(QString("%1 %2 started").arg(QCoreApplication::applicationName(), QCoreApplication::applicationVersion()));
     QSettings settings;
     m_lockMinutes = qBound(0, settings.value("lock/minutes", 5).toInt(), 60);
+    const QStringList notes = settings.value("notes").toStringList();
+    for (int i = 0; i < notes.size(); ++i)
+        log("earlier: " + notes.at(i));
     if (QFile::exists(keyPath())) {
         m_state = "locked";
         log("PIN set, locked");
     } else {
         m_state = "setup";
-        if (loadLegacy())
-            log(QString("found %1 accounts from 0.1.0, waiting for a PIN to encrypt them").arg(m_accounts.size()));
+        const int lines = loadLegacy(&m_accounts);
+        if (lines >= 0)
+            note(QString("0.1.0 file found: %1 lines, %2 accounts read; waiting for a PIN").arg(lines).arg(m_accounts.size()));
         else
-            log("no PIN yet");
+            log("no PIN yet, no 0.1.0 file");
     }
     rebuild();
     connect(&m_timer, SIGNAL(timeout()), this, SLOT(onTick()));
@@ -131,9 +135,8 @@ void Accounts::setLockMinutes(int minutes)
 }
 
 // One account per line: issuer \t label \t base32 secret \t digits \t period \t algo
-bool Accounts::decode(const std::string &text)
+void Accounts::decode(const std::string &text, std::vector<TotpAccount> *out)
 {
-    wipeAccounts();
     const QStringList lines = QString::fromUtf8(text.data(), int(text.size())).split('\n', QString::SkipEmptyParts);
     for (int i = 0; i < lines.size(); ++i) {
         const QStringList p = lines.at(i).split('\t');
@@ -149,9 +152,19 @@ bool Accounts::decode(const std::string &text)
         a.algo = TotpAlgo(qBound(0, p.at(5).toInt(), 2));
         if (a.period <= 0)
             continue;
-        m_accounts.push_back(a);
+        out->push_back(a);
     }
-    return true;
+}
+
+void Accounts::note(const QString &line)
+{
+    log(line);
+    QSettings settings;
+    QStringList notes = settings.value("notes").toStringList();
+    notes.append(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm ") + line);
+    while (notes.size() > 20)
+        notes.removeFirst();
+    settings.setValue("notes", notes);
 }
 
 std::string Accounts::encode() const
@@ -169,14 +182,52 @@ std::string Accounts::encode() const
     return out;
 }
 
-bool Accounts::loadLegacy()
+int Accounts::loadLegacy(std::vector<TotpAccount> *out)
 {
     std::string text;
     if (!readFile(legacyPath(), &text))
-        return false;
-    decode(text);
+        return -1;
+    int lines = 0;
+    for (size_t i = 0; i < text.size(); ++i)
+        if (text[i] == '\n' && i > 0 && text[i - 1] != '\n')
+            ++lines;
+    if (!text.empty() && text[text.size() - 1] != '\n')
+        ++lines;
+    decode(text, out);
     pinvault::wipe(&text);
-    return !m_accounts.empty();
+    return lines;
+}
+
+// Accounts left in the 0.1.0 file (e.g. the app was closed while the PIN was being set):
+// add them to the encrypted list, then remove the old file once that is saved.
+void Accounts::mergeLegacy()
+{
+    if (!QFile::exists(legacyPath()))
+        return;
+    std::vector<TotpAccount> old;
+    const int lines = loadLegacy(&old);
+    int added = 0;
+    for (size_t i = 0; i < old.size(); ++i) {
+        bool have = false;
+        for (size_t j = 0; j < m_accounts.size() && !have; ++j)
+            have = m_accounts[j].secret == old[i].secret;
+        if (!have) {
+            m_accounts.push_back(old[i]);
+            ++added;
+        } else {
+            pinvault::wipe(&old[i].secret);
+        }
+    }
+    if (int(old.size()) < lines) {
+        note(QString("0.1.0 file: only %1 of %2 lines readable, old file kept").arg(old.size()).arg(lines));
+        if (added)
+            save();
+        return;
+    }
+    if (added == 0 || save()) {
+        shredFile(legacyPath());
+        note(QString("0.1.0 file: %1 accounts added after unlock, old file removed").arg(added));
+    }
 }
 
 bool Accounts::save()
@@ -239,17 +290,35 @@ QString Accounts::setPin(const QString &pin, const QString &repeat)
         m_state = "setup";
         return tr("Could not save. See the log.");
     }
-    // Check that what was written opens again before removing the old unencrypted file.
+    // Check that what was written opens again, with every account, before removing the
+    // old unencrypted file. If anything doesn't match, the old file stays (mergeLegacy()
+    // picks it up after the next unlock).
     std::string blob, text;
-    if (readFile(dataPath(), &blob) && pinvault::open(m_key, blob, &text) == pinvault::Ok) {
-        if (QFile::exists(legacyPath())) {
+    std::vector<TotpAccount> check;
+    if (readFile(dataPath(), &blob) && pinvault::open(m_key, blob, &text) == pinvault::Ok)
+        decode(text, &check);
+    pinvault::wipe(&text);
+    bool same = check.size() == m_accounts.size();
+    for (size_t i = 0; same && i < check.size(); ++i)
+        same = check[i].secret == m_accounts[i].secret;
+    for (size_t i = 0; i < check.size(); ++i)
+        pinvault::wipe(&check[i].secret);
+    if (QFile::exists(legacyPath())) {
+        std::vector<TotpAccount> old;
+        const int lines = loadLegacy(&old);
+        const bool complete = same && int(old.size()) == lines && old.size() <= m_accounts.size();
+        for (size_t i = 0; i < old.size(); ++i)
+            pinvault::wipe(&old[i].secret);
+        if (complete) {
             shredFile(legacyPath());
-            log(QString("moved %1 accounts into the encrypted file, removed the old one").arg(m_accounts.size()));
+            note(QString("PIN set: %1 accounts saved encrypted and checked, 0.1.0 file removed").arg(m_accounts.size()));
+        } else {
+            note(QString("PIN set: %1 accounts saved, check found a difference (0.1.0 file: %2 lines), old file kept")
+                     .arg(m_accounts.size()).arg(lines));
         }
     } else {
-        log("check of the encrypted file failed; old file kept");
+        note(QString("PIN set: %1 accounts saved encrypted%2").arg(m_accounts.size()).arg(same ? "" : ", CHECK FAILED"));
     }
-    pinvault::wipe(&text);
     log(QString("PIN set (%1 iterations)").arg(iterations));
     QSettings().remove("lock/failures");
     QSettings().remove("lock/until");
@@ -298,13 +367,15 @@ QString Accounts::unlock(const QString &pin)
             log("accounts file damaged");
             return tr("The accounts file is damaged.");
         }
-        decode(text);
+        wipeAccounts();
+        decode(text, &m_accounts);
         pinvault::wipe(&text);
     } else {
         wipeAccounts();
     }
     log(QString("unlocked, %1 accounts").arg(m_accounts.size()));
     setState("unlocked");
+    mergeLegacy();
     m_lastStep = -1;
     rebuild();
     return QString();
@@ -485,7 +556,7 @@ void Accounts::remove(int index)
     m_accounts.erase(m_accounts.begin() + index);
     save();
     rebuild();
-    log(QString("account removed (%1 left)").arg(m_accounts.size()));
+    note(QString("account removed (%1 left)").arg(m_accounts.size()));
 }
 
 void Accounts::rename(int index, const QString &issuer, const QString &label)

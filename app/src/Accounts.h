@@ -73,8 +73,10 @@ private slots:
     void onForeground();
 
 private:
-    bool loadLegacy();
-    bool decode(const std::string &text);
+    int loadLegacy(std::vector<TotpAccount> *out); // returns the number of non-empty lines
+    static void decode(const std::string &text, std::vector<TotpAccount> *out);
+    void mergeLegacy();
+    void note(const QString &line); // log line that is also kept across restarts
     std::string encode() const;
     bool save();
     void wipeAccounts();
