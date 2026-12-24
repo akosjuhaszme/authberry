@@ -2,6 +2,8 @@
 #include "Accounts.h"
 
 #include <QTextCodec>
+#include <QTimer>
+#include <QtDeclarative/qdeclarative.h>
 #include <bb/cascades/AbstractPane>
 #include <bb/cascades/Application>
 #include <bb/cascades/QmlDocument>
@@ -15,6 +17,7 @@ Q_DECL_EXPORT int main(int argc, char **argv)
     Application app(argc, argv);
     QCoreApplication::setOrganizationName("AuthBerry");
     QCoreApplication::setApplicationName("AuthBerry");
+    qmlRegisterType<QTimer>("bb.cascades", 1, 0, "QTimer");
     Accounts accounts;
     QmlDocument *qml = QmlDocument::create("asset:///main.qml").parent(&app);
     qml->setContextProperty("_accounts", &accounts);

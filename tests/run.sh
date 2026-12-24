@@ -13,4 +13,8 @@ for c in $M/library/*.c; do
     objs="$objs $o"
 done
 c++ -std=c++11 -Wall -Iapp/src -I$M/include tests/totp_test.cpp app/src/Totp.cpp $objs -o build/tests/totp_test
+c++ -std=c++11 -Wall -Iapp/src -I$M/include tests/pinvault_test.cpp app/src/PinVault.cpp $objs -o build/tests/pinvault_test
+build/tests/pinvault_test
 build/tests/totp_test
+c++ -std=c++11 -Wall -Iapp/src -I$M/include tests/pinvault_test.cpp app/src/PinVault.cpp $objs -o build/tests/pinvault_test
+build/tests/pinvault_test

@@ -21,6 +21,16 @@ NavigationPane {
             id: logPageDefinition
             source: "asset:///LogPage.qml"
         },
+        ComponentDefinition {
+            id: securityPageDefinition
+            source: "asset:///SecurityPage.qml"
+        },
+        Sheet {
+            id: lockSheet
+            peekEnabled: false
+            content: LockPage {
+            }
+        },
         SystemToast {
             id: toast
         },
@@ -55,6 +65,14 @@ NavigationPane {
             onTriggered: nav.push(aboutPageDefinition.createObject())
         }
         actions: [
+            ActionItem {
+                title: qsTr("Lock now")
+                onTriggered: _accounts.lock()
+            },
+            ActionItem {
+                title: qsTr("PIN and lock")
+                onTriggered: nav.push(securityPageDefinition.createObject())
+            },
             ActionItem {
                 title: qsTr("Log")
                 onTriggered: nav.push(logPageDefinition.createObject())
@@ -110,6 +128,8 @@ NavigationPane {
             }
             ListView {
                 id: list
+                // The minimised cover shows the screen; keep the codes off it.
+                visible: !_accounts.inBackground
                 dataModel: ArrayDataModel {
                     id: model
                 }
@@ -194,5 +214,20 @@ NavigationPane {
             _accounts.codesChanged.connect(page.fill);
             page.fill();
         }
+    }
+    function updateLock() {
+        if (_accounts.state == "unlocked") {
+            if (lockSheet.opened)
+                lockSheet.close();
+        } else {
+            while (nav.count() > 1)
+                nav.pop();
+            if (!lockSheet.opened)
+                lockSheet.open();
+        }
+    }
+    onCreationCompleted: {
+        _accounts.stateChanged.connect(nav.updateLock);
+        nav.updateLock();
     }
 }
