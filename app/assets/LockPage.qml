@@ -12,12 +12,6 @@ Page {
         title: lockPage.setup ? qsTr("Set a PIN") : qsTr("AuthBerry is locked")
     }
     attachedObjects: [
-        QTimer {
-            id: workTimer
-            singleShot: true
-            interval: 60
-            onTimeout: lockPage.doWork()
-        },
         SystemDialog {
             id: eraseDialog
             title: qsTr("Forgot your PIN?")
@@ -32,19 +26,18 @@ Page {
     ]
 
     function start(what) {
-        if (workTimer.active || pending != "")
+        if (pending != "" || _accounts.pinBusy)
             return;
-        pending = what;
+        var err = what == "set" ? _accounts.setPin(pin.text, repeat.text) : _accounts.unlock(pin.text);
+        if (err != "") {
+            showResult(err);
+            return;
+        }
+        pending = what; // the check runs in the background, about a second
         status.text = qsTr("Please wait…");
         status.textStyle.color = Color.Gray;
-        workTimer.start(); // let the text show before the PIN check, which takes about a second
     }
-    function doWork() {
-        var err = "";
-        if (pending == "set")
-            err = _accounts.setPin(pin.text, repeat.text);
-        else
-            err = _accounts.unlock(pin.text);
+    function showResult(err) {
         pending = "";
         if (err == "") {
             pin.text = "";
@@ -108,5 +101,12 @@ Page {
             }
         }
     }
-    onCreationCompleted: pin.requestFocus()
+    onCreationCompleted: {
+        _accounts.pinDone.connect(lockPage.onPinDone);
+        pin.requestFocus();
+    }
+    function onPinDone(err) {
+        if (pending != "")
+            showResult(err);
+    }
 }

@@ -7,16 +7,12 @@ Page {
     titleBar: TitleBar {
         title: qsTr("PIN and lock")
     }
-    attachedObjects: [
-        QTimer {
-            id: workTimer
-            singleShot: true
-            interval: 60
-            onTimeout: securityPage.doWork()
-        }
-    ]
-    function doWork() {
-        var err = _accounts.changePin(oldPin.text, newPin.text, repeat.text);
+    function onPinDone(err) {
+        if (pending != "")
+            showResult(err);
+    }
+    onCreationCompleted: _accounts.pinDone.connect(securityPage.onPinDone)
+    function showResult(err) {
         pending = "";
         oldPin.text = "";
         if (err == "") {
@@ -88,10 +84,16 @@ Page {
                 text: qsTr("Change PIN")
                 enabled: securityPage.pending == ""
                 onClicked: {
+                    if (_accounts.pinBusy)
+                        return;
+                    var err = _accounts.changePin(oldPin.text, newPin.text, repeat.text);
+                    if (err != "") {
+                        securityPage.showResult(err);
+                        return;
+                    }
                     securityPage.pending = "change";
                     status.text = qsTr("Please wait…");
                     status.textStyle.color = Color.Gray;
-                    workTimer.start();
                 }
             }
             Label {
