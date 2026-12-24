@@ -2,6 +2,7 @@
 #ifndef ACCOUNTS_H
 #define ACCOUNTS_H
 
+#include "PinVault.h"
 #include "Totp.h"
 
 #include <QObject>
@@ -20,12 +21,31 @@ class Accounts : public QObject
     // Seconds until the 30-second codes change.
     Q_PROPERTY(int secondsLeft READ secondsLeft NOTIFY tick)
     Q_PROPERTY(QString logText READ logText NOTIFY logChanged)
+    // "setup" (no PIN yet), "locked" or "unlocked"
+    Q_PROPERTY(QString state READ state NOTIFY stateChanged)
+    // Minutes the app may stay in the background before it asks for the PIN again (0 = at once).
+    Q_PROPERTY(int lockMinutes READ lockMinutes WRITE setLockMinutes NOTIFY lockMinutesChanged)
+    // True while the app is minimised (the cover then hides the codes).
+    Q_PROPERTY(bool inBackground READ inBackground NOTIFY inBackgroundChanged)
 public:
     explicit Accounts(QObject *parent = 0);
 
     QVariantList items() const { return m_items; }
     int secondsLeft() const;
     QString logText() const { return m_log.join("\n"); }
+    QString state() const { return m_state; }
+    int lockMinutes() const { return m_lockMinutes; }
+    void setLockMinutes(int minutes);
+    bool inBackground() const { return m_backgroundSince != 0; }
+
+    // PIN handling. Each returns "" on success or a text to show. They take about a second
+    // (the PIN is stretched on purpose), so the page shows "Please wait" before calling.
+    Q_INVOKABLE QString setPin(const QString &pin, const QString &repeat);
+    Q_INVOKABLE QString unlock(const QString &pin);
+    Q_INVOKABLE QString changePin(const QString &oldPin, const QString &pin, const QString &repeat);
+    Q_INVOKABLE void lock();
+    // Forgotten PIN: delete every account and start again.
+    Q_INVOKABLE void eraseAll();
 
     // Returns "" or an error text to show.
     Q_INVOKABLE QString addUri(const QString &uri);
@@ -42,17 +62,29 @@ signals:
     void codesChanged();
     void tick();
     void logChanged();
+    void stateChanged();
+    void lockMinutesChanged();
+    void inBackgroundChanged();
 
 private slots:
     void onTick();
     void clearClipboard();
+    void onBackground();
+    void onForeground();
 
 private:
-    void load();
-    void save();
+    bool loadLegacy();
+    bool decode(const std::string &text);
+    std::string encode() const;
+    bool save();
+    void wipeAccounts();
+    void setState(const QString &state);
+    QString checkNewPin(const QString &pin, const QString &repeat) const;
+    QString keyPath() const;
+    QString dataPath() const;
+    QString legacyPath() const;
     void rebuild();
     void log(const QString &line);
-    QString storePath() const;
 
     std::vector<TotpAccount> m_accounts;
     QVariantList m_items;
@@ -60,6 +92,10 @@ private:
     QTimer m_timer;
     qint64 m_lastStep;
     QString m_copied;
+    QString m_state;
+    int m_lockMinutes;
+    qint64 m_backgroundSince;
+    pinvault::DataKey m_key;
 };
 
 #endif
