@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QSettings>
+#include <QtCore/QtConcurrentRun>
+#include <string.h>
 #include <bb/cascades/Application>
 #include <QTextStream>
 #include <QUrl>
@@ -66,8 +68,9 @@ static void shredFile(const QString &path)
 }
 
 Accounts::Accounts(QObject *parent)
-    : QObject(parent), m_lastStep(-1), m_lockMinutes(5), m_backgroundSince(0)
+    : QObject(parent), m_lastStep(-1), m_lockMinutes(5), m_backgroundSince(0), m_pinJob(0)
 {
+    connect(&m_pinWatcher, SIGNAL(finished()), this, SLOT(onPinJobDone()));
     log(QString("%1 %2 started").arg(QCoreApplication::applicationName(), QCoreApplication::applicationVersion()));
     QSettings settings;
     m_lockMinutes = qBound(0, settings.value("lock/minutes", 5).toInt(), 60);
@@ -266,6 +269,74 @@ static unsigned pinIterations()
     return pinvault::calibrateIterations(1000, 50000, 2000000);
 }
 
+// ---- PIN work: the key stretching takes about a second, so it runs on a worker thread ----
+
+struct PinJob {
+    enum Kind { Set, Unlock, Change } kind;
+    std::string pin, newPin, keyFile, newKeyFile;
+    pinvault::DataKey key;
+    unsigned iterations;
+    pinvault::Result result;
+    bool rewrapFailed;
+    PinJob() : kind(Set), iterations(0), result(pinvault::Failed), rewrapFailed(false) {}
+    ~PinJob() { pinvault::wipe(&pin); pinvault::wipe(&newPin); }
+};
+
+static void runPinJob(PinJob *job)
+{
+    switch (job->kind) {
+    case PinJob::Set:
+        job->iterations = pinIterations();
+        job->result = pinvault::create(job->pin, job->iterations, &job->key, &job->newKeyFile);
+        break;
+    case PinJob::Unlock:
+        job->result = pinvault::unlock(job->keyFile, job->pin, &job->key);
+        break;
+    case PinJob::Change: {
+        pinvault::DataKey check;
+        job->result = pinvault::unlock(job->keyFile, job->pin, &check);
+        if (job->result == pinvault::Ok) {
+            job->iterations = pinIterations();
+            if (pinvault::rewrap(job->key, job->newPin, job->iterations, &job->newKeyFile) != pinvault::Ok)
+                job->rewrapFailed = true;
+        }
+        break;
+    }
+    }
+    pinvault::wipe(&job->pin);
+    pinvault::wipe(&job->newPin);
+}
+
+bool Accounts::startPinJob(PinJob *job)
+{
+    if (m_pinJob) {
+        delete job;
+        return false;
+    }
+    m_pinJob = job;
+    emit pinBusyChanged();
+    m_pinWatcher.setFuture(QtConcurrent::run(runPinJob, job));
+    return true;
+}
+
+void Accounts::onPinJobDone()
+{
+    PinJob *job = m_pinJob;
+    m_pinJob = 0;
+    emit pinBusyChanged();
+    if (!job)
+        return;
+    QString err;
+    if (job->kind == PinJob::Set)
+        err = finishSetPin(job);
+    else if (job->kind == PinJob::Unlock)
+        err = finishUnlock(job);
+    else
+        err = finishChangePin(job);
+    delete job;
+    emit pinDone(err);
+}
+
 QString Accounts::setPin(const QString &pin, const QString &repeat)
 {
     if (m_state != "setup")
@@ -273,14 +344,24 @@ QString Accounts::setPin(const QString &pin, const QString &repeat)
     const QString err = checkNewPin(pin, repeat);
     if (!err.isEmpty())
         return err;
-    const unsigned iterations = pinIterations();
-    std::string keyFile, p = toStd(pin);
-    const pinvault::Result r = pinvault::create(p, iterations, &m_key, &keyFile);
-    pinvault::wipe(&p);
-    if (r != pinvault::Ok) {
+    PinJob *job = new PinJob;
+    job->kind = PinJob::Set;
+    job->pin = toStd(pin);
+    return startPinJob(job) ? QString() : tr("Please wait…");
+}
+
+QString Accounts::finishSetPin(PinJob *job)
+{
+    if (m_state != "setup")
+        return QString();
+    if (job->result != pinvault::Ok) {
         log("could not create the key");
         return tr("Could not set the PIN. See the log.");
     }
+    memcpy(m_key.bytes, job->key.bytes, pinvault::KeySize);
+    m_key.valid = true;
+    const unsigned iterations = job->iterations;
+    const std::string &keyFile = job->newKeyFile;
     m_state = "unlocked"; // so save() writes; announced below
     // Data first, then the key file: the key file's presence means "PIN set".
     if (!save() || !writeFileAtomic(keyPath(), keyFile)) {
@@ -336,12 +417,23 @@ QString Accounts::unlock(const QString &pin)
     const qint64 until = settings.value("lock/until", 0).toLongLong();
     if (until > now)
         return tr("Too many wrong PINs. Try again in %1 s.").arg(until - now);
-    std::string keyFile;
-    if (!readFile(keyPath(), &keyFile))
+    PinJob *job = new PinJob;
+    job->kind = PinJob::Unlock;
+    if (!readFile(keyPath(), &job->keyFile)) {
+        delete job;
         return tr("The key file is missing.");
-    std::string p = toStd(pin);
-    const pinvault::Result r = pinvault::unlock(keyFile, p, &m_key);
-    pinvault::wipe(&p);
+    }
+    job->pin = toStd(pin);
+    return startPinJob(job) ? QString() : tr("Please wait…");
+}
+
+QString Accounts::finishUnlock(PinJob *job)
+{
+    if (m_state != "locked")
+        return QString();
+    QSettings settings;
+    const qint64 now = nowSeconds();
+    const pinvault::Result r = job->result;
     if (r == pinvault::WrongPin) {
         const int failures = settings.value("lock/failures", 0).toInt() + 1;
         settings.setValue("lock/failures", failures);
@@ -358,6 +450,8 @@ QString Accounts::unlock(const QString &pin)
         log(QString("key file unreadable (%1)").arg(int(r)));
         return tr("The key file is damaged.");
     }
+    memcpy(m_key.bytes, job->key.bytes, pinvault::KeySize);
+    m_key.valid = true;
     settings.remove("lock/failures");
     settings.remove("lock/until");
     std::string blob, text;
@@ -388,27 +482,30 @@ QString Accounts::changePin(const QString &oldPin, const QString &pin, const QSt
     const QString err = checkNewPin(pin, repeat);
     if (!err.isEmpty())
         return err;
-    std::string keyFile;
-    if (!readFile(keyPath(), &keyFile))
+    PinJob *job = new PinJob;
+    job->kind = PinJob::Change;
+    if (!readFile(keyPath(), &job->keyFile)) {
+        delete job;
         return tr("The key file is missing.");
-    pinvault::DataKey check;
-    std::string p = toStd(oldPin);
-    const pinvault::Result r = pinvault::unlock(keyFile, p, &check);
-    pinvault::wipe(&p);
-    if (r != pinvault::Ok) {
+    }
+    memcpy(job->key.bytes, m_key.bytes, pinvault::KeySize);
+    job->key.valid = m_key.valid;
+    job->pin = toStd(oldPin);
+    job->newPin = toStd(pin);
+    return startPinJob(job) ? QString() : tr("Please wait…");
+}
+
+QString Accounts::finishChangePin(PinJob *job)
+{
+    if (job->result != pinvault::Ok) {
         log("change PIN: current PIN wrong");
         return tr("The current PIN is wrong.");
     }
-    const unsigned iterations = pinIterations();
-    std::string newKeyFile;
-    p = toStd(pin);
-    const pinvault::Result w = pinvault::rewrap(m_key, p, iterations, &newKeyFile);
-    pinvault::wipe(&p);
-    if (w != pinvault::Ok || !writeFileAtomic(keyPath(), newKeyFile)) {
+    if (job->rewrapFailed || !writeFileAtomic(keyPath(), job->newKeyFile)) {
         log("change PIN: could not save");
         return tr("Could not save the new PIN. The old one still works.");
     }
-    log(QString("PIN changed (%1 iterations)").arg(iterations));
+    log(QString("PIN changed (%1 iterations)").arg(job->iterations));
     return QString();
 }
 

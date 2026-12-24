@@ -5,6 +5,7 @@
 #include "PinVault.h"
 #include "Totp.h"
 
+#include <QFutureWatcher>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
@@ -13,6 +14,8 @@
 
 // The list of accounts and their current codes. Secrets stay in the app's own
 // data folder on the phone; they never go to the log, the clipboard or the network.
+struct PinJob;
+
 class Accounts : public QObject
 {
     Q_OBJECT
@@ -27,6 +30,8 @@ class Accounts : public QObject
     Q_PROPERTY(int lockMinutes READ lockMinutes WRITE setLockMinutes NOTIFY lockMinutesChanged)
     // True while the app is minimised (the cover then hides the codes).
     Q_PROPERTY(bool inBackground READ inBackground NOTIFY inBackgroundChanged)
+    // A PIN check is running (about a second); its result comes with pinDone().
+    Q_PROPERTY(bool pinBusy READ pinBusy NOTIFY pinBusyChanged)
 public:
     explicit Accounts(QObject *parent = 0);
 
@@ -37,9 +42,10 @@ public:
     int lockMinutes() const { return m_lockMinutes; }
     void setLockMinutes(int minutes);
     bool inBackground() const { return m_backgroundSince != 0; }
+    bool pinBusy() const { return m_pinJob != 0; }
 
-    // PIN handling. Each returns "" on success or a text to show. They take about a second
-    // (the PIN is stretched on purpose), so the page shows "Please wait" before calling.
+    // PIN handling. Each returns an error text at once, or "" when the check has started;
+    // pinDone(error) follows ("" = success).
     Q_INVOKABLE QString setPin(const QString &pin, const QString &repeat);
     Q_INVOKABLE QString unlock(const QString &pin);
     Q_INVOKABLE QString changePin(const QString &oldPin, const QString &pin, const QString &repeat);
@@ -65,12 +71,15 @@ signals:
     void stateChanged();
     void lockMinutesChanged();
     void inBackgroundChanged();
+    void pinBusyChanged();
+    void pinDone(const QString &error);
 
 private slots:
     void onTick();
     void clearClipboard();
     void onBackground();
     void onForeground();
+    void onPinJobDone();
 
 private:
     int loadLegacy(std::vector<TotpAccount> *out); // returns the number of non-empty lines
@@ -98,6 +107,12 @@ private:
     int m_lockMinutes;
     qint64 m_backgroundSince;
     pinvault::DataKey m_key;
+    PinJob *m_pinJob;
+    QFutureWatcher<void> m_pinWatcher;
+    bool startPinJob(PinJob *job);
+    QString finishSetPin(PinJob *job);
+    QString finishUnlock(PinJob *job);
+    QString finishChangePin(PinJob *job);
 };
 
 #endif
