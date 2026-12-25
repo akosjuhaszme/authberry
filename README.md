@@ -2,10 +2,12 @@
 
 Two-step verification codes (TOTP) for the BlackBerry Passport and other BlackBerry 10 phones. A native Cascades app: no account, no network access.
 
-Status: **0.2.2 alpha**
+Status: **0.3.0 alpha**
 
 - Add an account by scanning the QR code a website shows when you turn on two-step verification, or by typing in its key (or pasting an `otpauth://` link).
 - Codes for every account update every 30 seconds. Tap a code to copy it; the clipboard is cleared again after a minute.
+- `otpauth://` links open in AuthBerry from Smart Tags, the browser and the *Share* menu; the app asks before it adds anything.
+- **Keys:** 1 to 9 copy the first nine codes, C enter a key, Q scan a QR code, T top, B bottom, L lock.
 - Hold an account to rename it, move it up or down, or remove it.
 - 6 or 8 digits, 30 or 60 seconds, SHA-1/SHA-256/SHA-512 (RFC 6238). Time-based codes only, not counter-based (HOTP).
 

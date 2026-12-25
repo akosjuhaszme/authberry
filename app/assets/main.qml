@@ -45,6 +45,20 @@ NavigationPane {
                     _accounts.remove(removeDialog.index);
             }
         },
+        SystemDialog {
+            id: offerDialog
+            title: qsTr("Add account")
+            confirmButton.label: qsTr("Add")
+            cancelButton.label: qsTr("Cancel")
+            onFinished: {
+                if (value == SystemUiResult.ConfirmButtonSelection) {
+                    var error = _accounts.acceptOffer();
+                    nav.tell(error != "" ? error : qsTr("Account added."));
+                } else if (value == SystemUiResult.CancelButtonSelection) {
+                    _accounts.dropOffer();
+                }
+            }
+        },
         SystemPrompt {
             id: renamePrompt
             property int index: -1
@@ -85,6 +99,24 @@ NavigationPane {
         titleBar: TitleBar {
             title: "AuthBerry"
         }
+        // The letters of the phone's own apps, and 1-9 for the first nine codes.
+        shortcuts: [
+            Shortcut { key: "t"; onTriggered: list.scrollToPosition(ScrollPosition.Beginning, ScrollAnimation.Smooth) },
+            Shortcut { key: "b"; onTriggered: list.scrollToPosition(ScrollPosition.End, ScrollAnimation.Smooth) },
+            // C: enter a key, Q: scan a QR code, L: lock.
+            Shortcut { key: "c"; onTriggered: if (_accounts.state == "unlocked") nav.push(addPageDefinition.createObject()) },
+            Shortcut { key: "q"; onTriggered: if (_accounts.state == "unlocked") nav.push(scanPageDefinition.createObject()) },
+            Shortcut { key: "l"; onTriggered: if (_accounts.state == "unlocked") _accounts.lock() },
+            Shortcut { key: "1"; onTriggered: list.copyAt(0) },
+            Shortcut { key: "2"; onTriggered: list.copyAt(1) },
+            Shortcut { key: "3"; onTriggered: list.copyAt(2) },
+            Shortcut { key: "4"; onTriggered: list.copyAt(3) },
+            Shortcut { key: "5"; onTriggered: list.copyAt(4) },
+            Shortcut { key: "6"; onTriggered: list.copyAt(5) },
+            Shortcut { key: "7"; onTriggered: list.copyAt(6) },
+            Shortcut { key: "8"; onTriggered: list.copyAt(7) },
+            Shortcut { key: "9"; onTriggered: list.copyAt(8) }
+        ]
         actions: [
             ActionItem {
                 title: qsTr("Scan QR code")
@@ -183,7 +215,7 @@ NavigationPane {
                     }
                 ]
                 function copyAt(i) {
-                    if (_accounts.copyCode(i)) {
+                    if (_accounts.state == "unlocked" && _accounts.copyCode(i)) {
                         toast.body = qsTr("Code copied. It is cleared from the clipboard after a minute.");
                         toast.show();
                     }
@@ -215,10 +247,23 @@ NavigationPane {
             page.fill();
         }
     }
+    function tell(text) {
+        toast.body = text;
+        toast.show();
+    }
+    // Another app opened or shared an otpauth:// link: ask, after unlocking.
+    function showOffer() {
+        var name = _accounts.offerName();
+        if (name == "")
+            return;
+        offerDialog.body = qsTr("Another app sent a two-step verification key for \"%1\". Add it? Only add keys you have just asked for yourself.").arg(name);
+        offerDialog.show();
+    }
     function updateLock() {
         if (_accounts.state == "unlocked") {
             if (lockSheet.opened)
                 lockSheet.close();
+            nav.showOffer();
         } else {
             while (nav.count() > 1)
                 nav.pop();
@@ -228,6 +273,8 @@ NavigationPane {
     }
     onCreationCompleted: {
         _accounts.stateChanged.connect(nav.updateLock);
+        _accounts.offered.connect(nav.showOffer);
+        _accounts.offerRefused.connect(nav.tell);
         nav.updateLock();
     }
 }

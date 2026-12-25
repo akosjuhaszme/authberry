@@ -12,6 +12,8 @@
 #include <QVariantList>
 #include <vector>
 
+namespace bb { namespace system { class InvokeManager; class InvokeRequest; } }
+
 // The list of accounts and their current codes. Secrets stay in the app's own
 // data folder on the phone; they never go to the log, the clipboard or the network.
 struct PinJob;
@@ -55,6 +57,12 @@ public:
 
     // Returns "" or an error text to show.
     Q_INVOKABLE QString addUri(const QString &uri);
+    // An otpauth:// link that another app opened or shared. It waits until the app is
+    // unlocked, and is only added when the user says so.
+    // offerName(): the account's name, "" if nothing waits (or the app is locked).
+    Q_INVOKABLE QString offerName();
+    Q_INVOKABLE QString acceptOffer(); // like addUri()
+    Q_INVOKABLE void dropOffer();
     Q_INVOKABLE QString addManual(const QString &issuer, const QString &label, const QString &secret,
                                   int digits, int period, int algo);
     Q_INVOKABLE void remove(int index);
@@ -73,6 +81,8 @@ signals:
     void inBackgroundChanged();
     void pinBusyChanged();
     void pinDone(const QString &error);
+    void offered();
+    void offerRefused(const QString &error);
 
 private slots:
     void onTick();
@@ -80,6 +90,7 @@ private slots:
     void onBackground();
     void onForeground();
     void onPinJobDone();
+    void onInvoked(const bb::system::InvokeRequest &request);
 
 private:
     int loadLegacy(std::vector<TotpAccount> *out); // returns the number of non-empty lines
@@ -103,6 +114,8 @@ private:
     QTimer m_timer;
     qint64 m_lastStep;
     QString m_copied;
+    bb::system::InvokeManager *m_invoke;
+    std::string m_offer; // the whole link, with its secret: never logged, wiped after use
     QString m_state;
     int m_lockMinutes;
     qint64 m_backgroundSince;

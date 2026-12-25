@@ -54,6 +54,9 @@ int main()
     check(a.issuer == "ACME Co" && a.label == "john.doe@email.com" && a.digits == 6 && a.period == 30 && a.secret.size() == 20, "uri fields");
     check(!parseOtpauth("otpauth://hotp/x?secret=GEZDGNBV&counter=1", &a).empty(), "hotp refused");
     check(!parseOtpauth("https://example.com", &a).empty(), "not otpauth");
+    check(findOtpauth("Key: OTPAUTH://totp/x?secret=GEZDGNBV\nbye") == "OTPAUTH://totp/x?secret=GEZDGNBV", "link in a text");
+    check(findOtpauth("otpauth://totp/x?secret=GEZDGNBV") == "otpauth://totp/x?secret=GEZDGNBV", "link alone");
+    check(findOtpauth("https://example.com otpauth:/").empty(), "no link in the text");
     check(!parseOtpauth("otpauth://totp/x?issuer=y", &a).empty(), "no secret");
     check(parseOtpauth("otpauth://totp/GitHub:me?secret=GEZDGNBVGY3TQOJQ&algorithm=SHA256&digits=8", &a).empty() && a.algo == TotpSha256 && a.digits == 8, "sha256 uri");
 
