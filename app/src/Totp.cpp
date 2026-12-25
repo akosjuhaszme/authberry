@@ -199,3 +199,11 @@ std::string parseOtpauth(const std::string &uri, TotpAccount *out)
     *out = a;
     return std::string();
 }
+
+std::string findOtpauth(const std::string &text)
+{
+    for (size_t i = 0; i < text.size(); ++i)
+        if (startsWithNoCase(text.substr(i, 10), "otpauth://"))
+            return text.substr(i, text.find_first_of(" \t\r\n\"<>", i) - i);
+    return std::string();
+}

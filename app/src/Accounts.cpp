@@ -12,6 +12,8 @@
 #include <QTextStream>
 #include <QUrl>
 #include <bb/system/Clipboard>
+#include <bb/system/InvokeManager>
+#include <bb/system/InvokeRequest>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -68,8 +70,11 @@ static void shredFile(const QString &path)
 }
 
 Accounts::Accounts(QObject *parent)
-    : QObject(parent), m_lastStep(-1), m_lockMinutes(5), m_backgroundSince(0), m_pinJob(0)
+    : QObject(parent), m_lastStep(-1), m_invoke(new bb::system::InvokeManager(this)), m_lockMinutes(5), m_backgroundSince(0), m_pinJob(0)
 {
+    // The request that started the app arrives here too, once the event loop runs.
+    connect(m_invoke, SIGNAL(invoked(const bb::system::InvokeRequest &)),
+            this, SLOT(onInvoked(const bb::system::InvokeRequest &)));
     connect(&m_pinWatcher, SIGNAL(finished()), this, SLOT(onPinJobDone()));
     log(QString("%1 %2 started").arg(QCoreApplication::applicationName(), QCoreApplication::applicationVersion()));
     QSettings settings;
@@ -616,6 +621,54 @@ QString Accounts::addUri(const QString &uri)
     rebuild();
     log(QString("account added (%1 total)").arg(m_accounts.size()));
     return QString();
+}
+
+void Accounts::onInvoked(const bb::system::InvokeRequest &request)
+{
+    const QByteArray uri = request.uri().toEncoded();
+    const QByteArray data = request.data();
+    dropOffer();
+    m_offer = findOtpauth(std::string(uri.constData(), size_t(uri.size())));
+    if (m_offer.empty())
+        m_offer = findOtpauth(std::string(data.constData(), size_t(data.size())));
+    log(m_offer.empty() ? "from another app: no otpauth link in it" : "from another app: otpauth link received");
+    if (m_offer.empty())
+        emit offerRefused(tr("There was no two-step verification link in what the other app sent."));
+    else
+        emit offered();
+}
+
+QString Accounts::offerName()
+{
+    if (m_state != "unlocked" || m_offer.empty())
+        return QString();
+    TotpAccount a;
+    const std::string err = parseOtpauth(m_offer, &a);
+    if (!err.empty()) {
+        dropOffer();
+        log("from another app: refused: " + toQ(err));
+        emit offerRefused(toQ(err));
+        return QString();
+    }
+    a.secret.assign(a.secret.size(), '\0');
+    if (a.issuer.empty() && a.label.empty())
+        return tr("(no name)");
+    return toQ(a.issuer.empty() ? a.label : a.label.empty() ? a.issuer : a.issuer + " (" + a.label + ")");
+}
+
+QString Accounts::acceptOffer()
+{
+    if (m_state != "unlocked")
+        return tr("Unlock first."); // the offer stays and comes back after the PIN
+    const QString err = addUri(toQ(m_offer));
+    dropOffer();
+    return err;
+}
+
+void Accounts::dropOffer()
+{
+    m_offer.assign(m_offer.size(), '\0');
+    m_offer.clear();
 }
 
 QString Accounts::addManual(const QString &issuer, const QString &label, const QString &secret,

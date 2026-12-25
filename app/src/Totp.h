@@ -33,4 +33,7 @@ std::string totp(const TotpAccount &a, int64_t now);
 // Returns "" on success or a short English error text.
 std::string parseOtpauth(const std::string &uri, TotpAccount *out);
 
+// The first otpauth:// link in a longer text, or "".
+std::string findOtpauth(const std::string &text);
+
 #endif
