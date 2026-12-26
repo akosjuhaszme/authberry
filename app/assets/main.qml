@@ -259,12 +259,50 @@ NavigationPane {
         offerDialog.body = qsTr("Another app sent a two-step verification key for \"%1\". Add it? Only add keys you have just asked for yourself.").arg(name);
         offerDialog.show();
     }
+    // The page on top lets go of the camera while the app is minimised or the screen is off:
+    // an open viewfinder keeps the phone busy.
+    property bool covered: false
+    property bool asleep: false
+    function updateCamera() {
+        var page = nav.top;
+        if (!page || !page.pauseCamera)
+            return;
+        if (covered || asleep)
+            page.pauseCamera();
+        else
+            page.resumeCamera();
+    }
+    function appCovered() {
+        covered = true;
+        updateCamera();
+    }
+    function appShown() {
+        covered = false;
+        asleep = false;
+        updateCamera();
+    }
+    function appAsleep() {
+        asleep = true;
+        updateCamera();
+    }
+    function appAwake() {
+        asleep = false;
+        updateCamera();
+    }
+
+    onPopTransitionEnded: {
+        if (page.pauseCamera)
+            page.pauseCamera();
+        page.destroy();
+    }
     function updateLock() {
         if (_accounts.state == "unlocked") {
             if (lockSheet.opened)
                 lockSheet.close();
             nav.showOffer();
         } else {
+            if (nav.top.pauseCamera)
+                nav.top.pauseCamera();
             while (nav.count() > 1)
                 nav.pop();
             if (!lockSheet.opened)
@@ -272,6 +310,11 @@ NavigationPane {
         }
     }
     onCreationCompleted: {
+        Application.thumbnail.connect(nav.appCovered);
+        Application.invisible.connect(nav.appCovered);
+        Application.fullscreen.connect(nav.appShown);
+        Application.asleep.connect(nav.appAsleep);
+        Application.awake.connect(nav.appAwake);
         _accounts.stateChanged.connect(nav.updateLock);
         _accounts.offered.connect(nav.showOffer);
         _accounts.offerRefused.connect(nav.tell);
