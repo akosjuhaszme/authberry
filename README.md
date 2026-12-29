@@ -2,9 +2,10 @@
 
 Two-step verification codes (TOTP) for the BlackBerry Passport and other BlackBerry 10 phones. A native Cascades app: no account, no network access.
 
-Status: **0.4.0 alpha**
+Status: **0.5.0 alpha**
 
 - Add an account by scanning the QR code a website shows when you turn on two-step verification, or by typing in its key (or pasting an `otpauth://` link).
+- **Import from Google Authenticator:** choose *Transfer accounts > Export accounts* there and scan the QR codes it shows with *Scan QR code*, one after the other if there are several. Accounts already here stay as they are. Counter-based accounts cannot be imported, and the app says how many were left out.
 - Codes for every account update every 30 seconds. Tap a code to copy it; the clipboard is cleared again after a minute.
 - `otpauth://` links open in AuthBerry from Smart Tags, the browser and the *Share* menu; the app asks before it adds anything.
 - **Keys:** 1 to 9 copy the first nine codes, C enter a key, Q scan a QR code, T top, B bottom, L lock.
@@ -24,7 +25,7 @@ Requires a rooted phone with developer mode to install the unsigned `.bar` (see 
 
 ## Build
 
-CI builds the unsigned dev `.bar` with the community BB10 toolchain (`.github/workflows/ci.yml`, artifact `authberry-dev-bar`). Host tests: `bash tests/run.sh` (RFC 4226 and RFC 6238 test vectors, otpauth parsing, PinVault encryption, backup file: restore, wrong password, damaged files, merging).
+CI builds the unsigned dev `.bar` with the community BB10 toolchain (`.github/workflows/ci.yml`, artifact `authberry-dev-bar`). Host tests: `bash tests/run.sh` (RFC 4226 and RFC 6238 test vectors, otpauth parsing, Google Authenticator import, PinVault encryption, backup file: restore, wrong password, damaged files, merging).
 
 ## Licence
 

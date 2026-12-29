@@ -63,6 +63,12 @@ NavigationPane {
                 }
             }
         },
+        SystemDialog {
+            id: importDialog
+            title: qsTr("Google Authenticator")
+            confirmButton.label: qsTr("OK")
+            cancelButton.label: ""
+        },
         SystemPrompt {
             id: renamePrompt
             property int index: -1
@@ -161,7 +167,7 @@ NavigationPane {
                 rightPadding: ui.du(3)
                 topPadding: ui.du(6)
                 Label {
-                    text: qsTr("No accounts yet. Turn on two-step verification on a website, then scan the QR code it shows, or type in the key. To bring your accounts over from a backup file, swipe down from the top and choose Backup.")
+                    text: qsTr("No accounts yet. Turn on two-step verification on a website, then scan the QR code it shows, or type in the key. To bring accounts over from Google Authenticator, scan its export codes the same way. To bring them over from a backup file, swipe down from the top and choose Backup.")
                     multiline: true
                     textStyle.base: SystemDefaults.TextStyles.TitleText
                 }
@@ -258,6 +264,11 @@ NavigationPane {
     function tell(text) {
         toast.body = text;
         toast.show();
+    }
+    // The result of an import from Google Authenticator: too long for a toast.
+    function explain(text) {
+        importDialog.body = text;
+        importDialog.show();
     }
     // Another app opened or shared an otpauth:// link: ask, after unlocking.
     function showOffer() {
