@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: MIT
 #include "Accounts.h"
+#include "Backup.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSettings>
 #include <QtCore/QtConcurrentRun>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 #include <bb/cascades/Application>
+#include <bb/cascades/Invocation>
+#include <bb/cascades/InvokeQuery>
 #include <QTextStream>
 #include <QUrl>
 #include <bb/system/Clipboard>
@@ -46,14 +52,16 @@ static bool writeFileAtomic(const QString &path, const std::string &data)
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
     chmod(QFile::encodeName(f.fileName()).constData(), 0600);
-    const bool ok = f.write(data.data(), qint64(data.size())) == qint64(data.size()) && f.flush();
+    const bool ok = f.write(data.data(), qint64(data.size())) == qint64(data.size()) && f.flush()
+                    && fsync(f.handle()) == 0;
     f.close();
-    if (!ok) {
+    // rename() replaces the old file in one step, so there is always a complete one.
+    // (QFile::rename() refuses to replace, and deleting first would leave a gap.)
+    if (!ok || ::rename(QFile::encodeName(path + ".new").constData(), QFile::encodeName(path).constData()) != 0) {
         QFile::remove(path + ".new");
         return false;
     }
-    QFile::remove(path);
-    return QFile::rename(path + ".new", path);
+    return true;
 }
 
 // Overwrite a plain-text file with zeros before deleting it.
@@ -277,15 +285,74 @@ static unsigned pinIterations()
 // ---- PIN work: the key stretching takes about a second, so it runs on a worker thread ----
 
 struct PinJob {
-    enum Kind { Set, Unlock, Change } kind;
+    enum Kind { Set, Unlock, Change, Backup, Restore } kind;
     std::string pin, newPin, keyFile, newKeyFile;
     pinvault::DataKey key;
     unsigned iterations;
     pinvault::Result result;
     bool rewrapFailed;
-    PinJob() : kind(Set), iterations(0), result(pinvault::Failed), rewrapFailed(false) {}
-    ~PinJob() { pinvault::wipe(&pin); pinvault::wipe(&newPin); }
+    // Backup and Restore: `pin` is the backup password.
+    QString path;
+    std::vector<TotpAccount> accounts;
+    backup::Result backupResult;
+    bool fileFailed; // could not write, read or read back the file
+    PinJob() : kind(Set), iterations(0), result(pinvault::Failed), rewrapFailed(false),
+               backupResult(backup::Failed), fileFailed(false) {}
+    ~PinJob() { pinvault::wipe(&pin); pinvault::wipe(&newPin); backup::wipe(&accounts); }
 };
+
+static bool readBackupFile(const QString &path, std::string *out)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    // One byte more than allowed, so that a file that is too big is still noticed.
+    const QByteArray b = f.read(qint64(backup::MaxFileSize) + 1);
+    out->assign(b.constData(), size_t(b.size()));
+    return f.error() == QFile::NoError;
+}
+
+static void runBackup(PinJob *job)
+{
+    std::string file;
+    // The file leaves the phone, so a guess at its password costs more than one at the PIN.
+    job->iterations = pinvault::calibrateIterations(2000, 200000, 5000000);
+    job->backupResult = backup::seal(job->accounts, job->pin, job->iterations, &file);
+    if (job->backupResult != backup::Ok)
+        return;
+    if (QFile::exists(job->path)) { // never write over an older backup
+        job->fileFailed = true;
+        return;
+    }
+    QFile f(job->path);
+    bool ok = f.open(QIODevice::WriteOnly);
+    if (!ok) {
+        job->fileFailed = true;
+        return;
+    }
+    ok = f.write(file.data(), qint64(file.size())) == qint64(file.size()) && f.flush();
+    f.close();
+    // Only say "saved" once the file on the disk opens with the password and holds every account.
+    std::string back;
+    std::vector<TotpAccount> check;
+    ok = ok && readBackupFile(job->path, &back) && backup::open(back, job->pin, &check) == backup::Ok
+         && backup::same(check, job->accounts);
+    backup::wipe(&check);
+    if (!ok) {
+        QFile::remove(job->path);
+        job->fileFailed = true;
+    }
+}
+
+static void runRestore(PinJob *job)
+{
+    std::string file;
+    if (!readBackupFile(job->path, &file)) {
+        job->fileFailed = true;
+        return;
+    }
+    job->backupResult = backup::open(file, job->pin, &job->accounts);
+}
 
 static void runPinJob(PinJob *job)
 {
@@ -307,6 +374,12 @@ static void runPinJob(PinJob *job)
         }
         break;
     }
+    case PinJob::Backup:
+        runBackup(job);
+        break;
+    case PinJob::Restore:
+        runRestore(job);
+        break;
     }
     pinvault::wipe(&job->pin);
     pinvault::wipe(&job->newPin);
@@ -331,6 +404,14 @@ void Accounts::onPinJobDone()
     emit pinBusyChanged();
     if (!job)
         return;
+    if (job->kind == PinJob::Backup || job->kind == PinJob::Restore) {
+        if (job->kind == PinJob::Backup)
+            finishBackup(job);
+        else
+            finishRestore(job);
+        delete job;
+        return;
+    }
     QString err;
     if (job->kind == PinJob::Set)
         err = finishSetPin(job);
@@ -512,6 +593,155 @@ QString Accounts::finishChangePin(PinJob *job)
     }
     log(QString("PIN changed (%1 iterations)").arg(job->iterations));
     return QString();
+}
+
+// ---- Backup file ----
+
+// The same characters can be typed as different code points; use one form on every phone.
+static std::string passwordBytes(const QString &password)
+{
+    return toStd(password.normalized(QString::NormalizationForm_C));
+}
+
+// BB10 apps see the shared storage as ./shared (needs access_shared).
+static QString backupDir()
+{
+    return QDir::currentPath() + "/shared/documents/AuthBerry";
+}
+
+QString Accounts::saveBackup(const QString &password, const QString &repeat)
+{
+    if (m_state != "unlocked")
+        return tr("Unlock first.");
+    if (m_accounts.empty())
+        return tr("There are no accounts to back up yet.");
+    if (password.size() < int(backup::MinPasswordLength))
+        return tr("Use at least %1 characters.").arg(int(backup::MinPasswordLength));
+    if (password != repeat)
+        return tr("The two passwords are not the same.");
+    if (m_pinJob)
+        return tr("Please wait…");
+    if (!QDir().mkpath(backupDir()))
+        return tr("The Documents folder is not accessible. Allow \"Shared Files\" for AuthBerry in the phone's Settings > Security and Privacy > Application Permissions.");
+    PinJob *job = new PinJob;
+    job->kind = PinJob::Backup;
+    job->pin = passwordBytes(password);
+    job->accounts = m_accounts;
+    job->path = backupDir() + "/AuthBerry-backup-" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss") + ".abk";
+    startPinJob(job);
+    return QString();
+}
+
+void Accounts::finishBackup(PinJob *job)
+{
+    if (job->fileFailed || job->backupResult != backup::Ok) {
+        log(QString("backup failed (%1)").arg(job->fileFailed ? "file" : "encryption"));
+        emit backupDone(false, tr("Could not save the backup. Is there enough free space?"), QString());
+        return;
+    }
+    const int count = int(job->accounts.size());
+    QSettings settings;
+    settings.setValue("backup/time", QDateTime::currentDateTime());
+    settings.setValue("backup/count", count);
+    note(QString("backup saved and checked: %1 accounts (%2 iterations)").arg(count).arg(job->iterations));
+    emit backupDone(true, tr("%1 accounts saved to Documents/AuthBerry/%2. The file was opened again to check it. Now copy it to another place: on this phone alone it does not help if the phone is lost.")
+                              .arg(count).arg(QFileInfo(job->path).fileName()), job->path);
+}
+
+QString Accounts::restoreBackup(const QString &path, const QString &password)
+{
+    if (m_state != "unlocked")
+        return tr("Unlock first.");
+    if (path.isEmpty())
+        return tr("Choose a backup file first.");
+    if (password.isEmpty())
+        return tr("Enter the backup's password.");
+    if (m_pinJob)
+        return tr("Please wait…");
+    PinJob *job = new PinJob;
+    job->kind = PinJob::Restore;
+    job->path = path.startsWith("file://") ? QUrl(path).toLocalFile() : path;
+    job->pin = passwordBytes(password);
+    startPinJob(job);
+    return QString();
+}
+
+void Accounts::finishRestore(PinJob *job)
+{
+    QString err;
+    if (job->fileFailed)
+        err = tr("The file could not be read.");
+    else if (job->backupResult == backup::WrongPassword)
+        err = tr("Wrong password.");
+    else if (job->backupResult == backup::NotABackup)
+        err = tr("This is not an AuthBerry backup.");
+    else if (job->backupResult == backup::Damaged)
+        err = tr("The backup file is damaged. Try another copy of it.");
+    else if (job->backupResult == backup::TooNew)
+        err = tr("This backup was made by a newer AuthBerry. Update the app first.");
+    else if (job->backupResult != backup::Ok)
+        err = tr("Could not open the backup.");
+    else if (m_state != "unlocked")
+        err = tr("AuthBerry was locked in the meantime. Try again.");
+    if (!err.isEmpty()) {
+        log(QString("restore refused (%1)").arg(job->fileFailed ? -1 : int(job->backupResult)));
+        emit backupDone(false, err + " " + tr("Nothing was changed."), QString());
+        return;
+    }
+    std::vector<TotpAccount> before = m_accounts;
+    const backup::MergeCount c = backup::merge(job->accounts, &m_accounts);
+    if (c.added > 0 && !save()) {
+        m_accounts.swap(before);
+        backup::wipe(&before);
+        rebuild();
+        emit backupDone(false, tr("Could not save the accounts. Nothing was changed."), QString());
+        return;
+    }
+    backup::wipe(&before);
+    rebuild();
+    note(QString("backup restored: %1 added, %2 already here (%3 total)").arg(c.added).arg(c.already).arg(m_accounts.size()));
+    QString text = tr("%1 accounts added, %2 were already here.").arg(c.added).arg(c.already);
+    if (c.renamed > 0)
+        text += " " + tr("%1 have the same name as an account here but another key; they are marked \"(from backup)\". Try which one the site accepts before you remove the other.").arg(c.renamed);
+    emit backupDone(true, text, QString());
+}
+
+QString Accounts::newestBackup() const
+{
+    // The names hold the date, so the last name is the newest.
+    const QDir dir(backupDir());
+    const QStringList files = dir.entryList(QStringList() << "*.abk", QDir::Files, QDir::Name | QDir::Reversed);
+    return files.isEmpty() ? QString() : dir.absoluteFilePath(files.first());
+}
+
+QString Accounts::lastBackup() const
+{
+    const QSettings settings;
+    const QDateTime when = settings.value("backup/time").toDateTime();
+    if (!when.isValid())
+        return tr("No backup made on this phone yet.");
+    return tr("Last backup: %1, %2 accounts (%3 in the app now).")
+        .arg(when.toString("yyyy-MM-dd hh:mm")).arg(settings.value("backup/count").toInt()).arg(m_accounts.size());
+}
+
+void Accounts::shareBackup(const QString &path)
+{
+    // Other apps need the real path, not this app's own ./shared link.
+    const QString real = QFileInfo(path).canonicalFilePath();
+    if (real.isEmpty())
+        return;
+    bb::cascades::Invocation *share = bb::cascades::Invocation::create(
+        bb::cascades::InvokeQuery::create().parent(this).mimeType("application/octet-stream").uri(QUrl::fromLocalFile(real)));
+    share->setParent(this);
+    connect(share, SIGNAL(armed()), this, SLOT(onShareArmed()));
+    connect(share, SIGNAL(finished()), share, SLOT(deleteLater()));
+}
+
+void Accounts::onShareArmed()
+{
+    bb::cascades::Invocation *share = qobject_cast<bb::cascades::Invocation *>(sender());
+    if (share)
+        share->trigger("bb.action.SHARE");
 }
 
 void Accounts::lock()

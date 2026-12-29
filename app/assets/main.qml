@@ -25,6 +25,10 @@ NavigationPane {
             id: securityPageDefinition
             source: "asset:///SecurityPage.qml"
         },
+        ComponentDefinition {
+            id: backupPageDefinition
+            source: "asset:///BackupPage.qml"
+        },
         Sheet {
             id: lockSheet
             peekEnabled: false
@@ -86,6 +90,10 @@ NavigationPane {
             ActionItem {
                 title: qsTr("PIN and lock")
                 onTriggered: nav.push(securityPageDefinition.createObject())
+            },
+            ActionItem {
+                title: qsTr("Backup")
+                onTriggered: if (_accounts.state == "unlocked") nav.push(backupPageDefinition.createObject())
             },
             ActionItem {
                 title: qsTr("Log")
@@ -153,7 +161,7 @@ NavigationPane {
                 rightPadding: ui.du(3)
                 topPadding: ui.du(6)
                 Label {
-                    text: qsTr("No accounts yet. Turn on two-step verification on a website, then scan the QR code it shows, or type in the key.")
+                    text: qsTr("No accounts yet. Turn on two-step verification on a website, then scan the QR code it shows, or type in the key. To bring your accounts over from a backup file, swipe down from the top and choose Backup.")
                     multiline: true
                     textStyle.base: SystemDefaults.TextStyles.TitleText
                 }

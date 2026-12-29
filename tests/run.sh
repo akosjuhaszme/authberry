@@ -1,20 +1,23 @@
 #!/bin/bash
-# Host tests for the code generator (RFC 4226/6238 vectors). Needs Mbed TLS:
+# Host tests: code generator (RFC 4226/6238 vectors), PinVault, backup file. Needs Mbed TLS:
 # .github/scripts/fetch-mbedtls.sh fetches it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash .github/scripts/fetch-mbedtls.sh >/dev/null
 M=app/3rdparty/mbedtls
 mkdir -p build/tests
-objs=""
 for c in $M/library/*.c; do
     o=build/tests/$(basename "$c" .c).o
-    [ -f "$o" ] || cc -std=c99 -O1 -I$M/include -I$M/library -c "$c" -o "$o"
-    objs="$objs $o"
-done
-c++ -std=c++11 -Wall -Iapp/src -I$M/include tests/totp_test.cpp app/src/Totp.cpp $objs -o build/tests/totp_test
-c++ -std=c++11 -Wall -Iapp/src -I$M/include tests/pinvault_test.cpp app/src/PinVault.cpp $objs -o build/tests/pinvault_test
-build/tests/pinvault_test
+    [ -f "$o" ] || echo "$c $o"
+done | xargs -r -P "$(nproc)" -L 1 sh -c 'cc -std=c99 -O1 -I'"$M"'/include -I'"$M"'/library -c "$0" -o "$1"'
+build() { # build <test> <sources>
+    local name=$1
+    shift
+    c++ -std=c++11 -Wall -Wextra -Iapp/src -I$M/include "tests/$name.cpp" "$@" build/tests/*.o -o "build/tests/$name"
+}
+build totp_test app/src/Totp.cpp
+build pinvault_test app/src/PinVault.cpp
+build backup_test app/src/Backup.cpp app/src/PinVault.cpp app/src/Totp.cpp
 build/tests/totp_test
-c++ -std=c++11 -Wall -Iapp/src -I$M/include tests/pinvault_test.cpp app/src/PinVault.cpp $objs -o build/tests/pinvault_test
 build/tests/pinvault_test
+build/tests/backup_test
