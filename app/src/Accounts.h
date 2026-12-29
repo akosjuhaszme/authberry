@@ -55,6 +55,15 @@ public:
     // Forgotten PIN: delete every account and start again.
     Q_INVOKABLE void eraseAll();
 
+    // Encrypted backup file in Documents/AuthBerry, with a password of its own. Like the PIN
+    // calls: an error text at once, or "" and then backupDone().
+    Q_INVOKABLE QString saveBackup(const QString &password, const QString &repeat);
+    // Adds the accounts that are missing here; never changes or removes one.
+    Q_INVOKABLE QString restoreBackup(const QString &path, const QString &password);
+    Q_INVOKABLE QString newestBackup() const; // full path, "" if there is none
+    Q_INVOKABLE void shareBackup(const QString &path);
+    Q_INVOKABLE QString lastBackup() const; // text for the backup page
+
     // Returns "" or an error text to show.
     Q_INVOKABLE QString addUri(const QString &uri);
     // An otpauth:// link that another app opened or shared. It waits until the app is
@@ -81,6 +90,8 @@ signals:
     void inBackgroundChanged();
     void pinBusyChanged();
     void pinDone(const QString &error);
+    // path: the new file after saveBackup(), otherwise "".
+    void backupDone(bool ok, const QString &text, const QString &path);
     void offered();
     void offerRefused(const QString &error);
 
@@ -90,6 +101,7 @@ private slots:
     void onBackground();
     void onForeground();
     void onPinJobDone();
+    void onShareArmed();
     void onInvoked(const bb::system::InvokeRequest &request);
 
 private:
@@ -126,6 +138,8 @@ private:
     QString finishSetPin(PinJob *job);
     QString finishUnlock(PinJob *job);
     QString finishChangePin(PinJob *job);
+    void finishBackup(PinJob *job);
+    void finishRestore(PinJob *job);
 };
 
 #endif

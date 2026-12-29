@@ -15,7 +15,7 @@ Page {
         SystemDialog {
             id: eraseDialog
             title: qsTr("Forgot your PIN?")
-            body: qsTr("Without the PIN the accounts cannot be opened. You can erase all accounts and start again; then you have to set up two-step verification again on each website (or use their recovery codes). This cannot be undone.")
+            body: qsTr("Without the PIN the accounts cannot be opened. You can erase all accounts and start again, then restore a backup file if you made one and know its password. Without a backup you have to set up two-step verification again on each website (or use their recovery codes). This cannot be undone.")
             confirmButton.label: qsTr("Erase all")
             cancelButton.label: qsTr("Cancel")
             onFinished: {

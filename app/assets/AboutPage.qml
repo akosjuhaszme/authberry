@@ -34,13 +34,13 @@ Page {
                 horizontalAlignment: HorizontalAlignment.Center
             }
             Label {
-                text: qsTr("Two-step verification codes (TOTP, RFC 6238) for BlackBerry 10. Works offline: the keys stay in this app's own folder on the phone and are never sent anywhere or written to the log. Free software under the MIT licence. Uses Mbed TLS (Apache-2.0) for HMAC.")
+                text: qsTr("Two-step verification codes (TOTP, RFC 6238) for BlackBerry 10. Works offline: the keys stay encrypted in this app's own folder and are never sent anywhere or written to the log. They leave it only in the encrypted backup file, when you make one. Free software under the MIT licence. Uses Mbed TLS (Apache-2.0) for HMAC.")
                 multiline: true
                 horizontalAlignment: HorizontalAlignment.Center
                 textStyle.textAlign: TextAlign.Center
             }
             Label {
-                text: qsTr("Keep a backup of your recovery codes: if the phone is lost or wiped, these keys are lost with it.")
+                text: qsTr("If the phone is lost or wiped, these keys are lost with it. Make a backup (swipe down from the top > Backup), keep the file somewhere else, and keep your websites' recovery codes too.")
                 multiline: true
                 horizontalAlignment: HorizontalAlignment.Center
                 textStyle.textAlign: TextAlign.Center
