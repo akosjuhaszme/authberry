@@ -2,7 +2,8 @@
 import bb.cascades 1.4
 import bb.cascades.multimedia 1.2
 
-// Reads the QR code a website shows when you turn on two-step verification.
+// Reads the QR code a website shows when you turn on two-step verification, and the
+// export codes of Google Authenticator (one or more QR codes with several accounts).
 Page {
     id: scanPage
     property bool done: false
@@ -55,13 +56,15 @@ Page {
                     onDetected: {
                         if (scanPage.done)
                             return;
-                        var err = _accounts.addUri(data);
-                        if (err == "") {
+                        var result = _accounts.addScanned(data);
+                        if (result.done) {
                             scanPage.done = true;
                             scanPage.pauseCamera();
                             nav.pop();
+                            if (result.text != "")
+                                nav.explain(result.text);
                         } else {
-                            hint.text = err;
+                            hint.text = result.text;
                         }
                     }
                 }
@@ -69,7 +72,7 @@ Page {
         }
         Label {
             id: hint
-            text: qsTr("Point the camera at the QR code.")
+            text: qsTr("Point the camera at the QR code of a website, or of Google Authenticator (Transfer accounts > Export accounts).")
             horizontalAlignment: HorizontalAlignment.Center
             verticalAlignment: VerticalAlignment.Bottom
             multiline: true
@@ -77,5 +80,8 @@ Page {
             textStyle.base: SystemDefaults.TextStyles.TitleText
         }
     }
-    onCreationCompleted: resumeCamera()
+    onCreationCompleted: {
+        _accounts.resetImport();
+        resumeCamera();
+    }
 }

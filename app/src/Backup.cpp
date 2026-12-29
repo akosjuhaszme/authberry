@@ -219,7 +219,8 @@ static bool sameCodes(const TotpAccount &a, const TotpAccount &b)
     return a.secret == b.secret && a.digits == b.digits && a.period == b.period && a.algo == b.algo;
 }
 
-MergeCount merge(const std::vector<TotpAccount> &incoming, std::vector<TotpAccount> *accounts)
+MergeCount merge(const std::vector<TotpAccount> &incoming, std::vector<TotpAccount> *accounts,
+                 const std::string &mark)
 {
     MergeCount count = { 0, 0, 0 };
     for (size_t i = 0; i < incoming.size(); ++i) {
@@ -234,7 +235,7 @@ MergeCount merge(const std::vector<TotpAccount> &incoming, std::vector<TotpAccou
             ++count.already;
         } else {
             if (nameTaken) {
-                a.label += a.label.empty() ? "(from backup)" : " (from backup)";
+                a.label += (a.label.empty() ? "" : " ") + mark;
                 ++count.renamed;
             }
             accounts->push_back(a);

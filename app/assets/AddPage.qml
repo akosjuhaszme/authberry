@@ -85,12 +85,18 @@ Page {
             }
         }
     }
+    onCreationCompleted: _accounts.resetImport()
     function add() {
         var secret = secretField.text.trim();
         var err;
-        if (secret.toLowerCase().indexOf("otpauth://") == 0)
-            err = _accounts.addUri(secret);
-        else
+        if (secret.toLowerCase().indexOf("otpauth") == 0) {
+            var result = _accounts.addScanned(secret);
+            err = result.done ? "" : result.text;
+            if (!result.error)
+                secretField.text = "";
+            if (result.done && result.text != "")
+                nav.explain(result.text);
+        } else
             err = _accounts.addManual(issuerField.text, labelField.text, secret,
                                       digitsBox.selectedValue, periodBox.selectedValue, algoBox.selectedValue);
         if (err == "") {

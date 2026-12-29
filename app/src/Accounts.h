@@ -7,9 +7,11 @@
 
 #include <QFutureWatcher>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <vector>
 
 namespace bb { namespace system { class InvokeManager; class InvokeRequest; } }
@@ -66,6 +68,12 @@ public:
 
     // Returns "" or an error text to show.
     Q_INVOKABLE QString addUri(const QString &uri);
+    // What the camera read or the user pasted: one account, or an export of Google
+    // Authenticator, which may be spread over several QR codes.
+    // { done: nothing more to scan, error: bool, text: to show ("" = nothing to say) }
+    Q_INVOKABLE QVariantMap addScanned(const QString &text);
+    // Forget which parts of an export were read (a scan or paste page was opened).
+    Q_INVOKABLE void resetImport();
     // An otpauth:// link that another app opened or shared. It waits until the app is
     // unlocked, and is only added when the user says so.
     // offerName(): the account's name, "" if nothing waits (or the app is locked).
@@ -110,6 +118,7 @@ private:
     void mergeLegacy();
     void note(const QString &line); // log line that is also kept across restarts
     std::string encode() const;
+    QVariantMap importPart(const std::string &uri);
     bool save();
     void wipeAccounts();
     void setState(const QString &state);
@@ -128,6 +137,10 @@ private:
     QString m_copied;
     bb::system::InvokeManager *m_invoke;
     std::string m_offer; // the whole link, with its secret: never logged, wiped after use
+    // The export being read, over all its QR codes so far.
+    long long m_importBatch;
+    QSet<int> m_importSeen;
+    int m_importAdded, m_importAlready, m_importRenamed, m_importUnsupported;
     QString m_state;
     int m_lockMinutes;
     qint64 m_backgroundSince;

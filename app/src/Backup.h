@@ -32,10 +32,11 @@ bool same(const std::vector<TotpAccount> &a, const std::vector<TotpAccount> &b);
 struct MergeCount {
     int added;
     int already;  // the same key was there: the account on the phone stays as it is
-    int renamed;  // of the added: another key had the same name, so " (from backup)" was appended
+    int renamed;  // of the added: another key had the same name, so " <mark>" was appended
 };
 // Adds what is missing. Never changes or removes an account that is already in *accounts.
-MergeCount merge(const std::vector<TotpAccount> &incoming, std::vector<TotpAccount> *accounts);
+MergeCount merge(const std::vector<TotpAccount> &incoming, std::vector<TotpAccount> *accounts,
+                 const std::string &mark = "(from backup)");
 
 void wipe(std::vector<TotpAccount> *accounts);
 

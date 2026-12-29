@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "Accounts.h"
 #include "Backup.h"
+#include "Migration.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -84,6 +85,7 @@ Accounts::Accounts(QObject *parent)
     connect(m_invoke, SIGNAL(invoked(const bb::system::InvokeRequest &)),
             this, SLOT(onInvoked(const bb::system::InvokeRequest &)));
     connect(&m_pinWatcher, SIGNAL(finished()), this, SLOT(onPinJobDone()));
+    resetImport();
     log(QString("%1 %2 started").arg(QCoreApplication::applicationName(), QCoreApplication::applicationVersion()));
     QSettings settings;
     m_lockMinutes = qBound(0, settings.value("lock/minutes", 5).toInt(), 60);
@@ -851,6 +853,78 @@ QString Accounts::addUri(const QString &uri)
     rebuild();
     log(QString("account added (%1 total)").arg(m_accounts.size()));
     return QString();
+}
+
+static QVariantMap scanAnswer(bool done, bool error, const QString &text)
+{
+    QVariantMap m;
+    m["done"] = done;
+    m["error"] = error;
+    m["text"] = text;
+    return m;
+}
+
+QVariantMap Accounts::addScanned(const QString &text)
+{
+    const QString trimmed = text.trimmed();
+    if (migration::isMigration(toStd(trimmed)))
+        return importPart(toStd(trimmed));
+    const QString err = addUri(trimmed);
+    return scanAnswer(err.isEmpty(), !err.isEmpty(), err);
+}
+
+void Accounts::resetImport()
+{
+    m_importBatch = 0;
+    m_importSeen.clear();
+    m_importAdded = m_importAlready = m_importRenamed = m_importUnsupported = 0;
+}
+
+QVariantMap Accounts::importPart(const std::string &uri)
+{
+    if (m_state != "unlocked")
+        return scanAnswer(false, true, tr("Unlock first."));
+    migration::Payload p;
+    const std::string err = migration::parse(uri, &p);
+    if (!err.empty()) {
+        log("import refused: " + toQ(err));
+        return scanAnswer(false, true, toQ(err));
+    }
+    if (!m_importSeen.isEmpty() && p.batchId != m_importBatch)
+        resetImport(); // a new export
+    m_importBatch = p.batchId;
+    // The camera reports the same code again and again while it is in view.
+    if (!m_importSeen.contains(p.index)) {
+        std::vector<TotpAccount> before = m_accounts;
+        const backup::MergeCount c = backup::merge(p.accounts, &m_accounts, "(imported)");
+        if (c.added > 0 && !save()) {
+            m_accounts.swap(before);
+            backup::wipe(&before);
+            backup::wipe(&p.accounts);
+            return scanAnswer(false, true, tr("Could not save the accounts. Nothing was added from this QR code."));
+        }
+        backup::wipe(&before);
+        m_importSeen.insert(p.index);
+        m_importAdded += c.added;
+        m_importAlready += c.already;
+        m_importRenamed += c.renamed;
+        m_importUnsupported += p.unsupported;
+        rebuild();
+        note(QString("import: QR code %1 of %2: %3 added, %4 already here, %5 not supported (%6 total)")
+             .arg(p.index + 1).arg(p.count).arg(c.added).arg(c.already).arg(p.unsupported).arg(m_accounts.size()));
+    }
+    backup::wipe(&p.accounts);
+    if (m_importSeen.size() < p.count)
+        return scanAnswer(false, false, tr("%1 of %2 QR codes read, %3 accounts added so far. Tap Next in Google Authenticator and scan the next one.")
+                          .arg(m_importSeen.size()).arg(p.count).arg(m_importAdded));
+    QString text = tr("%1 accounts added, %2 were already here.").arg(m_importAdded).arg(m_importAlready);
+    if (m_importRenamed > 0)
+        text += "\n\n" + tr("%1 have the same name as an account here but another key; they are marked \"(imported)\".").arg(m_importRenamed);
+    if (m_importUnsupported > 0)
+        text += "\n\n" + tr("%1 could not be added, because AuthBerry only knows time-based codes. Keep those in Google Authenticator.").arg(m_importUnsupported);
+    text += "\n\n" + tr("Before you remove anything from Google Authenticator, check that both apps show the same codes.");
+    resetImport();
+    return scanAnswer(true, false, text);
 }
 
 void Accounts::onInvoked(const bb::system::InvokeRequest &request)
