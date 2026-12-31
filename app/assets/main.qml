@@ -18,10 +18,6 @@ NavigationPane {
             source: "asset:///AboutPage.qml"
         },
         ComponentDefinition {
-            id: logPageDefinition
-            source: "asset:///LogPage.qml"
-        },
-        ComponentDefinition {
             id: securityPageDefinition
             source: "asset:///SecurityPage.qml"
         },
@@ -88,22 +84,24 @@ NavigationPane {
             title: qsTr("About")
             onTriggered: nav.push(aboutPageDefinition.createObject())
         }
+        settingsAction: SettingsActionItem {
+            title: qsTr("Settings")
+            onTriggered: {
+                var settings = securityPageDefinition.createObject();
+                settings.navPane = nav;
+                nav.push(settings);
+            }
+        }
         actions: [
             ActionItem {
                 title: qsTr("Lock now")
+                imageSource: "asset:///images/ic_lock.png"
                 onTriggered: _accounts.lock()
             },
             ActionItem {
-                title: qsTr("PIN and lock")
-                onTriggered: nav.push(securityPageDefinition.createObject())
-            },
-            ActionItem {
                 title: qsTr("Backup")
+                imageSource: "asset:///images/ic_backup.png"
                 onTriggered: if (_accounts.state == "unlocked") nav.push(backupPageDefinition.createObject())
-            },
-            ActionItem {
-                title: qsTr("Log")
-                onTriggered: nav.push(logPageDefinition.createObject())
             }
         ]
     }

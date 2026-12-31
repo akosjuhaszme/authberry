@@ -4,9 +4,16 @@ import bb.cascades 1.4
 Page {
     id: securityPage
     property string pending: ""
+    property variant navPane // set by main.qml
     titleBar: TitleBar {
-        title: qsTr("PIN and lock")
+        title: qsTr("Settings")
     }
+    attachedObjects: [
+        ComponentDefinition {
+            id: logPageDefinition
+            source: "asset:///LogPage.qml"
+        }
+    ]
     function onPinDone(err) {
         if (pending != "")
             showResult(err);
@@ -99,6 +106,15 @@ Page {
             Label {
                 id: status
                 multiline: true
+            }
+            Header {
+                topMargin: ui.du(3)
+                title: qsTr("Problem report")
+            }
+            Button {
+                text: qsTr("Open the log")
+                horizontalAlignment: HorizontalAlignment.Fill
+                onClicked: securityPage.navPane.push(logPageDefinition.createObject())
             }
         }
     }
