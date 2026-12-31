@@ -203,18 +203,22 @@ NavigationPane {
                                     title: ListItemData.title
                                     ActionItem {
                                         title: qsTr("Copy code")
+                                        imageSource: "asset:///images/ic_copy.png"
                                         onTriggered: row.ListItem.view.copyAt(row.ListItem.indexPath[0])
                                     }
                                     ActionItem {
                                         title: qsTr("Rename")
+                                        imageSource: "asset:///images/ic_rename.png"
                                         onTriggered: row.ListItem.view.renameAt(row.ListItem.indexPath[0])
                                     }
                                     ActionItem {
                                         title: qsTr("Move up")
+                                        imageSource: "asset:///images/ic_up.png"
                                         onTriggered: row.ListItem.view.moveAt(row.ListItem.indexPath[0], -1)
                                     }
                                     ActionItem {
                                         title: qsTr("Move down")
+                                        imageSource: "asset:///images/ic_down.png"
                                         onTriggered: row.ListItem.view.moveAt(row.ListItem.indexPath[0], 1)
                                     }
                                     DeleteActionItem {
