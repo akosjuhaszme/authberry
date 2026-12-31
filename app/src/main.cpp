@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Accounts.h"
+#include "Feedback.h"
 
 #include <QTextCodec>
 #include <QTimer>
@@ -21,6 +22,8 @@ Q_DECL_EXPORT int main(int argc, char **argv)
     Accounts accounts;
     QmlDocument *qml = QmlDocument::create("asset:///main.qml").parent(&app);
     qml->setContextProperty("_accounts", &accounts);
+    Feedback feedback("akosjuhaszme+bb@gmail.com", "https://github.com/akosjuhaszme/authberry/issues/new/choose");
+    qml->setContextProperty("_feedback", &feedback);
     AbstractPane *root = qml->createRootObject<AbstractPane>();
     Application::instance()->setScene(root);
     return Application::exec();

@@ -21,8 +21,8 @@ file(GLOB MBEDTLS_SOURCES "${MBEDTLS_DIR}/library/*.c")
 add_library(mbedtls_bundled STATIC ${MBEDTLS_SOURCES})
 target_include_directories(mbedtls_bundled PUBLIC "${MBEDTLS_DIR}/include" PRIVATE "${MBEDTLS_DIR}/library")
 
-qt4_wrap_cpp(MOC_SOURCES src/Accounts.h)
-add_executable(authberry src/main.cpp src/Accounts.cpp src/Totp.cpp src/PinVault.cpp src/Backup.cpp src/Migration.cpp ${MOC_SOURCES})
+qt4_wrap_cpp(MOC_SOURCES src/Accounts.h src/Feedback.h)
+add_executable(authberry src/main.cpp src/Accounts.cpp src/Feedback.cpp src/Totp.cpp src/PinVault.cpp src/Backup.cpp src/Migration.cpp ${MOC_SOURCES})
 target_include_directories(authberry PRIVATE src)
 target_link_libraries(authberry PRIVATE
-    bbcascades bbcascadesmultimedia bbcascadespickers bbsystem bb QtDeclarative QtScript QtSvg QtSql QtXmlPatterns QtGui QtNetwork mbedtls_bundled socket QtCore)
+    bbcascades bbcascadesmultimedia bbcascadespickers bbsystem bbdevice bbplatform bb QtDeclarative QtScript QtSvg QtSql QtXmlPatterns QtGui QtNetwork mbedtls_bundled socket QtCore)
