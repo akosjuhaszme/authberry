@@ -2,7 +2,7 @@
 
 Two-step verification codes (TOTP) for the BlackBerry Passport and other BlackBerry 10 phones. A native Cascades app: no account, no network access.
 
-Status: **0.5.1 alpha**
+Status: **0.5.2 alpha**
 
 - Add an account by scanning the QR code a website shows when you turn on two-step verification, or by typing in its key (or pasting an `otpauth://` link).
 - **Import from Google Authenticator:** choose *Transfer accounts > Export accounts* there and scan the QR codes it shows with *Scan QR code*, one after the other if there are several. Accounts already here stay as they are. Counter-based accounts cannot be imported, and the app says how many were left out.
