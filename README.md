@@ -4,6 +4,11 @@ Two-step verification codes (TOTP) for the BlackBerry Passport and other BlackBe
 
 Status: **0.5.2 alpha**
 
+<p>
+  <img src="docs/screenshots/authberry-1-codes.png" width="360" alt="Codes of two example accounts">
+  <img src="docs/screenshots/authberry-2-lock.png" width="360" alt="PIN lock">
+</p>
+
 - Add an account by scanning the QR code a website shows when you turn on two-step verification, or by typing in its key (or pasting an `otpauth://` link).
 - **Import from Google Authenticator:** choose *Transfer accounts > Export accounts* there and scan the QR codes it shows with *Scan QR code*, one after the other if there are several. Accounts already here stay as they are. Counter-based accounts cannot be imported, and the app says how many were left out.
 - Codes for every account update every 30 seconds. Tap a code to copy it; the clipboard is cleared again after a minute.
