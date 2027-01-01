@@ -2,7 +2,7 @@
 
 Two-step verification codes (TOTP) for the BlackBerry Passport and other BlackBerry 10 phones. A native Cascades app: no account, no network access.
 
-Status: **0.6.0 alpha**
+Status: **0.7.0 alpha**
 
 <p>
   <img src="docs/screenshots/authberry-1-codes.png" width="360" alt="Codes of two example accounts">
@@ -20,7 +20,7 @@ Status: **0.6.0 alpha**
 - A PIN protects the keys. You can let the app stay open for 1, 5 or 15 minutes after you minimise it, or lock at once; closing the app always locks it. After 5 wrong PINs in a row it makes you wait (30 s, then longer).
 - **Backup:** swipe down from the top > *Backup* saves all accounts to an encrypted file with a password of its own (`Documents/AuthBerry/AuthBerry-backup-….abk`). Copy it somewhere else, and you can restore it on a new phone. Restoring only adds what is missing: accounts already on the phone are never changed or removed. **If you forget the backup's password, nobody can open the file.**
 
-- **Feedback:** swipe down from the top > *About* > *Send feedback* opens the phone's mail composer with the app and phone version filled in. The log is added only if you tick it, and nothing is sent until you press Send.
+- **Feedback:** swipe down from the top > *About* > *Bug report / feedback* is a short form that opens the phone's mail composer with your text and the app and phone version filled in. The log is added only if you tick it, and nothing is sent until you press Send.
 
 **Your keys:** they are encrypted with your PIN and stored in the app's own data folder on the phone. They leave it only in the encrypted backup file, when you make one. The app has no internet permission, and keys and codes are never written to the log. If you forget the PIN, the accounts can only be recovered from a backup file, so make one, and keep your sites' recovery codes somewhere safe. A short PIN can still be guessed by someone who copies the file off the phone (for example with root), so 6 or more characters is better.
 
